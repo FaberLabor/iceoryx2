@@ -44,6 +44,8 @@
 
 ### New API features
 
+* [Faber #1658](https://github.com/FaberLabor/faber/issues/1658) Return failed response loans with `ResponseMut::send_with_returned_loan` so callers can retry outside the shared port lock.
+
 <!--
     NOTE: Add new entries sorted by issue number to minimize the possibility of
     conflicts when merging.
