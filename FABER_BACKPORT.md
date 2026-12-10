@@ -55,6 +55,16 @@ uv run --no-project --python 3.11 internal/scripts/check_faber_response_loan.py 
   --output "$RUNS_ROOT/sim-faber/sdk-loan-check" --lockfile "$FABER_ROOT/Cargo.lock"
 ```
 
+The output must be outside both SDK and consumer source directories. Each run
+uses a temporary Cargo project and retains only the build cache under
+`<output>/target`, preserving existing manifests and lockfiles. Check this
+filesystem behavior without building the SDK:
+
+```sh
+uv run --no-project --python 3.11 -m unittest discover -s internal/scripts \
+  -p test_check_faber_response_loan.py
+```
+
 The test exhausts the native queue twice, checks that the refused response keeps
 the same allocation and loan slot, processes another client's request, then
 retires the old response and retries the unchanged loan. This is software IPC
