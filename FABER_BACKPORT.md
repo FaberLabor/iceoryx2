@@ -55,6 +55,13 @@ uv run --no-project --python 3.11 internal/scripts/check_faber_response_loan.py 
   --output "$RUNS_ROOT/sim-faber/sdk-loan-check" --lockfile "$FABER_ROOT/Cargo.lock"
 ```
 
+The checker reads Git overrides from the adjacent consumer `Cargo.toml` and
+compares every selected dependency's version and source with the supplied lock.
+Only the candidate core SDK is intentionally replaced by a path dependency.
+Removing the consumer's FlatBuffers Git override is a negative control: Cargo
+can still pass the native test using the registry crate, but the checker must
+reject that source drift rather than report a check of Faber's pinned graph.
+
 The test exhausts the native queue twice, checks that the refused response keeps
 the same allocation and loan slot, processes another client's request, then
 retires the old response and retries the unchanged loan. This is software IPC
