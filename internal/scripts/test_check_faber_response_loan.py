@@ -19,11 +19,11 @@ uv run --no-project --python 3.11 -m unittest discover -s internal/scripts \
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 HELPER = Path(__file__).with_name("check_faber_response_loan.py")
 
