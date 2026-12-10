@@ -94,7 +94,12 @@ buffer and enforce exported-view retirement before entering this SDK method.
 
 The native proof uses independent Rust builders with the same SDK allocator; it
 does not yet qualify C++ or Python exporters. It tests request and response pointer
-preservation, exact consumer values and port reuse twice. Run with the same pinned
+preservation, exact consumer values and port reuse twice. A second case exercises
+ordinary and foreign finalization after allocation growth, checking exact finished
+lengths at both sender and receiver for requests and responses, twice per path.
+The growth bookkeeping now excludes service/user headers from its payload count,
+matching the initial-allocation calculation; reconstructing a chunk adds them once.
+Run with the same pinned
 graph checker, adding `--flatc /absolute/path/to/flatc` to generate the existing
 example's binary schema and include the new regression. Ordinary internal-builder
 `assume_init` delegates to the same ownership transition after finishing its root.
