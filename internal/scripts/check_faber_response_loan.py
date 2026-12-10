@@ -23,6 +23,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -100,50 +101,52 @@ def main() -> None:
     parser.add_argument("--lockfile", type=Path, required=True)
     args = parser.parse_args()
     output = args.output.resolve()
-    if output == ROOT or output.is_relative_to(ROOT) or ROOT.is_relative_to(output):
-        raise ValueError("test artifacts must be outside source git and its ancestors")
-    output.mkdir(parents=True, exist_ok=True)
-    manifest = output / "Cargo.toml"
-    if (
-        manifest.exists()
-        and tomllib.loads(manifest.read_text()).get("package", {}).get("name")
-        != CONSUMER
-    ):
-        raise ValueError("output belongs to another Cargo project")
-    expected = packages(args.lockfile)
+    lockfile = args.lockfile.resolve(strict=True)
+    if output.is_relative_to(ROOT) or output.is_relative_to(lockfile.parent):
+        raise ValueError(
+            "test artifacts must be outside the SDK and consumer directories"
+        )
+    expected = packages(lockfile)
     overrides = "".join(
         f"[patch.crates-io.{json.dumps(patch.name)}]\ngit = {json.dumps(patch.repository)}\nrev = {json.dumps(patch.revision)}\n"
-        for patch in patches(args.lockfile.with_name("Cargo.toml"))
+        for patch in patches(lockfile.with_name("Cargo.toml"))
     )
-    manifest.write_text(
-        f'[package]\nname = "{CONSUMER}"\nversion = "0.0.0"\nedition = "2024"\n'
-        "[workspace]\n[dependencies]\niceoryx2 = { path = "
-        + json.dumps(str(ROOT / "iceoryx2"))
-        + " }\n"
-        + overrides
-        + '[[test]]\nname = "retained-response-loan"\npath = '
-        + json.dumps(str(ROOT / "iceoryx2/tests/retained_response_loan.rs"))
-        + "\n"
-    )
-    shutil.copyfile(args.lockfile, output / "Cargo.lock")
-    environment = {**os.environ, "CARGO_TARGET_DIR": str(output / "target")}
-    subprocess.run(
-        [
-            "cargo",
-            "test",
-            "--manifest-path",
-            str(manifest),
-            "--test",
-            "retained-response-loan",
-        ],
-        env=environment,
-        check=True,
-    )
-    for package in packages(output / "Cargo.lock"):
-        if package.name.startswith("iceoryx2") and package.version != "0.10.0":
-            raise ValueError(f"SDK version drift: {package}")
-        if package.name not in {CONSUMER, "iceoryx2"} and package not in expected:
-            raise ValueError(f"consumer version/source drift: {package}")
+    output.mkdir(parents=True, exist_ok=True)
+    # A fresh project preserves existing Cargo files, including on repeated runs.
+    with tempfile.TemporaryDirectory(
+        prefix="faber-sdk-loan-check-", dir=output
+    ) as temporary:
+        project = Path(temporary)
+        manifest = project / "Cargo.toml"
+        manifest.write_text(
+            f'[package]\nname = "{CONSUMER}"\nversion = "0.0.0"\nedition = "2024"\n'
+            "[workspace]\n[dependencies]\niceoryx2 = { path = "
+            + json.dumps(str(ROOT / "iceoryx2"))
+            + " }\n"
+            + overrides
+            + '[[test]]\nname = "retained-response-loan"\npath = '
+            + json.dumps(str(ROOT / "iceoryx2/tests/retained_response_loan.rs"))
+            + "\n"
+        )
+        shutil.copyfile(lockfile, project / "Cargo.lock")
+        environment = {**os.environ, "CARGO_TARGET_DIR": str(output / "target")}
+        subprocess.run(
+            [
+                "cargo",
+                "test",
+                "--manifest-path",
+                str(manifest),
+                "--test",
+                "retained-response-loan",
+            ],
+            env=environment,
+            check=True,
+        )
+        for package in packages(project / "Cargo.lock"):
+            if package.name.startswith("iceoryx2") and package.version != "0.10.0":
+                raise ValueError(f"SDK version drift: {package}")
+            if package.name not in {CONSUMER, "iceoryx2"} and package not in expected:
+                raise ValueError(f"consumer version/source drift: {package}")
     print(
         "Retained-response regression passed with unchanged dependency versions/sources except the candidate core SDK"
     )
