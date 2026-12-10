@@ -87,6 +87,18 @@ pub struct ResponseMut<
     pub(crate) _response_header: PhantomData<ResponseHeader>,
 }
 
+/// A response that was not sent and still owns its original loan.
+///
+/// Dropping this error releases the loan. Retrying must respect the port's
+/// delivery semantics and distinguish queue refusal from connection failures.
+#[derive(Debug)]
+pub struct ResponseSendFailure<T> {
+    /// The original response, with its payload and allocation unchanged.
+    pub response: T,
+    /// The failure returned by the send attempt.
+    pub error: SendError,
+}
+
 unsafe impl<
     Service: crate::service::Service,
     ResponsePayload: Debug + IceoryxSend + ?Sized,
@@ -301,7 +313,20 @@ impl<
     /// # }
     /// ```
     pub fn send(self) -> Result<(), SendError> {
-        self.shared_state.call(|s| {
+        self.send_with_returned_loan()
+            .map_err(|failure| failure.error)
+    }
+
+    /// Send the response, returning its original loan when the attempt fails.
+    ///
+    /// This obeys the configured backpressure strategy. Configure immediate
+    /// failure on a full receiver queue to retry outside the shared port lock;
+    /// a retrying backpressure handler still holds that lock while it waits.
+    /// A caller may inspect or drop the returned response without copying or
+    /// rebuilding its payload. Connection errors must not be treated as a
+    /// queue refusal or blindly retried.
+    pub fn send_with_returned_loan(self) -> Result<(), ResponseSendFailure<Self>> {
+        let result = self.shared_state.call(|s| {
             let msg = "Unable to send response";
             fail!(from self, when s.update_connections(),
                 "{} since the connections could not be updated.", msg);
@@ -315,7 +340,14 @@ impl<
             }
 
             Ok(())
-        })
+        });
+        match result {
+            Ok(()) => Ok(()),
+            Err(error) => Err(ResponseSendFailure {
+                response: self,
+                error,
+            }),
+        }
     }
 }
 

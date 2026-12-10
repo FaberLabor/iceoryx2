@@ -33,3 +33,29 @@ cargo test --locked -p faber-rpc --lib native_listeners_preserve_process_permiss
 Remove Faber's Cargo override when it upgrades to a released iceoryx2 version
 containing the fix. Do not move the release tag or an already-consumed backport
 commit; Faber pins the full commit hash.
+
+## Retain refused response loans
+
+[Faber issue #1658](https://github.com/FaberLabor/faber/issues/1658) adds
+`ResponseMut::send_with_returned_loan`. On failure it returns a named
+`ResponseSendFailure` with the original response and send error. Existing
+`send` behavior remains unchanged. A caller can configure immediate queue
+refusal, release the shared server lock and retry the same allocation under its
+own deadline. Retrying inside the SDK callback holds that lock and blocks ingress.
+
+The core crate's production dependencies also match its published 0.10.0
+manifest. This permits a targeted Git override of `iceoryx2` while retaining the
+existing registry identities and the separate POSIX backport pin. SDK main is
+0.10.999, so this backport deliberately stays on the consumed 0.10.0 branch.
+
+Run the actual consumer regression with Faber's lockfile:
+
+```sh
+uv run --no-project --python 3.11 internal/scripts/check_faber_response_loan.py \
+  --output "$RUNS_ROOT/sim-faber/sdk-loan-check" --lockfile "$FABER_ROOT/Cargo.lock"
+```
+
+The test exhausts the native queue twice, checks that the refused response keeps
+the same allocation and loan slot, processes another client's request, then
+retires the old response and retries the unchanged loan. This is software IPC
+coverage on macOS arm64; it does not qualify the full SDK workspace or other hosts.
