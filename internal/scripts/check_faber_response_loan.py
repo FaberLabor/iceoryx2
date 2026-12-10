@@ -99,6 +99,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--lockfile", type=Path, required=True)
+    parser.add_argument(
+        "--flatc", type=Path, help="Also check already-finished FlatBuffer loans"
+    )
     args = parser.parse_args()
     output = args.output.resolve()
     lockfile = args.lockfile.resolve(strict=True)
@@ -118,6 +121,28 @@ def main() -> None:
     ) as temporary:
         project = Path(temporary)
         manifest = project / "Cargo.toml"
+        foreign_test = ""
+        if args.flatc is not None:
+            subprocess.run(
+                [
+                    str(args.flatc),
+                    "--binary",
+                    "--schema",
+                    "-o",
+                    str(project),
+                    str(
+                        ROOT
+                        / "examples/rust/flatbuffer_request_response/data_props.fbs"
+                    ),
+                ],
+                check=True,
+            )
+            foreign_test = (
+                '[dependencies.flatbuffers]\nversion = "=25.12.19"\n'
+                '[[test]]\nname = "foreign-flatbuffer-loan"\npath = '
+                + json.dumps(str(ROOT / "iceoryx2/tests/foreign_flatbuffer_loan.rs"))
+                + "\n"
+            )
         manifest.write_text(
             f'[package]\nname = "{CONSUMER}"\nversion = "0.0.0"\nedition = "2024"\n'
             "[workspace]\n[dependencies]\niceoryx2 = { path = "
@@ -127,9 +152,14 @@ def main() -> None:
             + '[[test]]\nname = "retained-response-loan"\npath = '
             + json.dumps(str(ROOT / "iceoryx2/tests/retained_response_loan.rs"))
             + "\n"
+            + foreign_test
         )
         shutil.copyfile(lockfile, project / "Cargo.lock")
         environment = {**os.environ, "CARGO_TARGET_DIR": str(output / "target")}
+        if args.flatc is not None:
+            environment["IOX2_FOREIGN_FLATBUFFER_SCHEMA"] = str(
+                project / "data_props.bfbs"
+            )
         subprocess.run(
             [
                 "cargo",
@@ -138,6 +168,11 @@ def main() -> None:
                 str(manifest),
                 "--test",
                 "retained-response-loan",
+                *(
+                    ["--test", "foreign-flatbuffer-loan"]
+                    if args.flatc is not None
+                    else []
+                ),
             ],
             env=environment,
             check=True,

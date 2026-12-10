@@ -188,6 +188,28 @@ impl<Service: crate::service::Service, ResponsePayload, ResponseHeader: Debug + 
     ) -> ResponseMut<Service, Flatbuffer<ResponsePayload>, ResponseHeader> {
         self.flatbuffer_builder().finish(root, None);
         let payload_ptr = self.flatbuffer_builder().finished_data().as_ptr();
+        // SAFETY: the internal builder just finished this loan's complete buffer.
+        unsafe { self.assume_init_from_serialized(payload_ptr) }
+    }
+
+    /// Initialize a FlatBuffer already finished in this loan by a foreign builder.
+    ///
+    /// Reuses the SDK's serialization bookkeeping without finishing the internal
+    /// Rust builder again. This consumes the loan and does not copy its payload.
+    ///
+    /// # Safety
+    ///
+    /// `payload_ptr` must point to the first byte (the root-offset word) of a fully
+    /// initialized, non-size-prefixed FlatBuffer of `ResponsePayload` within the
+    /// latest allocation owned by this loan, ending at that allocation's end.
+    /// Every foreign builder and mutable view into that allocation must have
+    /// retired before this call, and none may access it afterwards. The allocation
+    /// must not have been modified through the internal builder since the foreign
+    /// builder finished it. Use the normal `assume_init` for the internal builder.
+    pub unsafe fn assume_init_from_serialized(
+        mut self,
+        payload_ptr: *const u8,
+    ) -> ResponseMut<Service, Flatbuffer<ResponsePayload>, ResponseHeader> {
         self.__internal_finish_serialized(payload_ptr);
         self.assume_init_was_called = true;
 

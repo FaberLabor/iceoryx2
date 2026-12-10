@@ -45,6 +45,8 @@
 ### New API features
 
 * [Faber #1658](https://github.com/FaberLabor/faber/issues/1658) Return failed response loans with `ResponseMut::send_with_returned_loan` so callers can retry outside the shared port lock.
+* Consume typed request and response FlatBuffers already finished in their native loan with unsafe `assume_init_from_serialized`, without copying or finishing a second root.
+* Keep FlatBuffers payload lengths consistent after allocation growth by excluding service/user header bytes from the payload count.
 
 <!--
     NOTE: Add new entries sorted by issue number to minimize the possibility of

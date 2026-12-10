@@ -76,3 +76,30 @@ The test exhausts the native queue twice, checks that the refused response keeps
 the same allocation and loan slot, processes another client's request, then
 retires the old response and retries the unchanged loan. This is software IPC
 coverage on macOS arm64; it does not qualify the full SDK workspace or other hosts.
+
+## Already-finished FlatBuffers request/response loans
+
+The Faber language SDK bridge lets a foreign FlatBuffers builder construct directly
+in the native loan. The typed Rust `assume_init` always finishes the internal Rust
+builder, so it cannot consume such an already-finished buffer. The C FFI already
+has serialization bookkeeping for this case. `assume_init_from_serialized` exposes
+that existing mechanism for typed Rust requests and responses, consuming the loan
+without copying or finishing a second root.
+
+This is an unsafe ownership boundary: the complete buffer of the declared type
+must start at the supplied pointer in this loan's latest allocation and end at
+the allocation's end. Foreign builders and mutable views must retire before the
+call and never access the allocation again. Faber's bridge must verify the whole
+buffer and enforce exported-view retirement before entering this SDK method.
+
+The native proof uses independent Rust builders with the same SDK allocator; it
+does not yet qualify C++ or Python exporters. It tests request and response pointer
+preservation, exact consumer values and port reuse twice. A second case exercises
+ordinary and foreign finalization after allocation growth, checking exact finished
+lengths at both sender and receiver for requests and responses, twice per path.
+The growth bookkeeping now excludes service/user headers from its payload count,
+matching the initial-allocation calculation; reconstructing a chunk adds them once.
+Run with the same pinned
+graph checker, adding `--flatc /absolute/path/to/flatc` to generate the existing
+example's binary schema and include the new regression. Ordinary internal-builder
+`assume_init` delegates to the same ownership transition after finishing its root.

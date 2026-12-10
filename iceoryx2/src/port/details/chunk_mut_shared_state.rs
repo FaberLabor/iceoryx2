@@ -213,7 +213,13 @@ impl<Service: crate::service::Service, T: DataSegmentSharedState> Grow<ShmPointe
         state
             .shm_raw_ptr
             .store(ptr.data_ptr as usize, Ordering::Relaxed);
-        state.slice_len.store(new_layout.size(), Ordering::Relaxed);
+        // The allocator layout includes service/user headers. slice_len counts
+        // payload bytes, as in create_resizable_memory; memory_structure adds
+        // the headers when reconstructing the chunk after serialization.
+        let header_len = state.port_shared_state.lock().header_len();
+        state
+            .slice_len
+            .store(new_layout.size() - header_len, Ordering::Relaxed);
 
         Ok(ptr)
     }
